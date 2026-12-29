@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create accessible sample HTML
+        run: |
+          cat > sample.html <<'EOF'
+          <!doctype html>
+          <html lang="en">
+            <head><title>Sample</title></head>
+            <body><main><h1>Hello A11yEco</h1><p>Accessible page.</p></main></body>
+          </html>
+          EOF
+
+      - name: Run local action
+        uses: ./
+        with:
+          url: sample.html
+          format: sarif
+          output: reports/sample.sarif
+          fail-on: serious
+
+      - name: Verify SARIF report exists
+        run: test -s reports/sample.sarif && grep -qi "a11yeco" reports/sample.sarif

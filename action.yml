@@ -1,0 +1,194 @@
+name: "A11yEco WCAG 2.2 Accessibility Scan"
+description: "Audit URLs or HTML for WCAG 2.2 compliance with axe-core & Playwright. Supports sitemap crawling, baseline gating (--fail-on-new), and SARIF."
+author: "A11yEco"
+
+branding:
+  icon: "check-circle"
+  color: "blue"
+
+inputs:
+  url:
+    description: "Target URL(s) or local HTML file path(s) to scan (space-separated)."
+    required: true
+  format:
+    description: "Output report format: sarif | markdown | json | html."
+    required: false
+    default: "sarif"
+  output:
+    description: "Path where the accessibility report file will be written."
+    required: false
+    default: "a11yeco-report.sarif"
+  level:
+    description: "Comma-separated WCAG conformance levels to check (A, AA, AAA)."
+    required: false
+    default: "A,AA"
+  crawl:
+    description: "Optional crawl mode: links | sitemap."
+    required: false
+    default: ""
+  sitemap:
+    description: "Sitemap URL (required when crawl is set to sitemap)."
+    required: false
+    default: ""
+  max-pages:
+    description: "Maximum number of pages to scan when crawling."
+    required: false
+    default: "50"
+  concurrency:
+    description: "Maximum pages scanned in parallel (1-32)."
+    required: false
+    default: "4"
+  selector:
+    description: "Optional CSS selector to scope scans to a specific component or subtree."
+    required: false
+    default: ""
+  fail-on:
+    description: "Fail build if violations meet or exceed severity (critical | serious | moderate | minor)."
+    required: false
+    default: ""
+  baseline:
+    description: "Path to an existing A11yEco baseline JSON file for regression diffing."
+    required: false
+    default: ""
+  save-baseline:
+    description: "Path to write an updated baseline JSON file (only written when gates pass)."
+    required: false
+    default: ""
+  fail-on-new:
+    description: "Fail on new violations vs baseline: 'true' (any new) or severity (critical | serious | moderate | minor)."
+    required: false
+    default: ""
+  bypass-csp:
+    description: "Bypass Content Security Policy when injecting axe-core ('true' | 'false')."
+    required: false
+    default: "false"
+  verbose:
+    description: "Include per-page violation details in multi-page reports ('true' | 'false')."
+    required: false
+    default: "false"
+  cli-version:
+    description: "Version of @a11yeco/cli to install from npm."
+    required: false
+    default: "latest"
+  install-playwright:
+    description: "Automatically install Playwright Chromium browser and OS dependencies ('true' | 'false')."
+    required: false
+    default: "true"
+  upload-sarif:
+    description: "Upload generated SARIF report to GitHub Code Scanning ('true' | 'false')."
+    required: false
+    default: "false"
+
+outputs:
+  report-path:
+    description: "Path to the generated accessibility report file."
+    value: ${{ steps.scan.outputs.report-path }}
+  exit-code:
+    description: "Exit code returned by @a11yeco/cli."
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+
+    - name: Install @a11yeco/cli
+      shell: bash
+      env:
+        CLI_VERSION: ${{ inputs.cli-version }}
+      run: npm install --global "@a11yeco/cli@${CLI_VERSION}"
+
+    - name: Install Playwright Chromium
+      if: ${{ inputs.install-playwright == 'true' }}
+      shell: bash
+      run: npx --yes playwright install --with-deps chromium
+
+    - name: Run A11yEco accessibility scan
+      id: scan
+      shell: bash
+      env:
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_LEVEL: ${{ inputs.level }}
+        INPUT_CRAWL: ${{ inputs.crawl }}
+        INPUT_SITEMAP: ${{ inputs.sitemap }}
+        INPUT_MAX_PAGES: ${{ inputs.max-pages }}
+        INPUT_CONCURRENCY: ${{ inputs.concurrency }}
+        INPUT_SELECTOR: ${{ inputs.selector }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_SAVE_BASELINE: ${{ inputs.save-baseline }}
+        INPUT_FAIL_ON_NEW: ${{ inputs.fail-on-new }}
+        INPUT_BYPASS_CSP: ${{ inputs.bypass-csp }}
+        INPUT_VERBOSE: ${{ inputs.verbose }}
+      run: |
+        set -uo pipefail
+
+        read -r -a URLS <<< "${INPUT_URL}"
+        ARGS=("${URLS[@]}")
+        ARGS+=(--format "${INPUT_FORMAT}")
+        ARGS+=(--output "${INPUT_OUTPUT}")
+        ARGS+=(--level "${INPUT_LEVEL}")
+        ARGS+=(--max-pages "${INPUT_MAX_PAGES}")
+        ARGS+=(--concurrency "${INPUT_CONCURRENCY}")
+
+        if [[ -n "${INPUT_CRAWL}" ]]; then
+          ARGS+=(--crawl "${INPUT_CRAWL}")
+        fi
+        if [[ -n "${INPUT_SITEMAP}" ]]; then
+          ARGS+=(--sitemap "${INPUT_SITEMAP}")
+        fi
+        if [[ -n "${INPUT_SELECTOR}" ]]; then
+          ARGS+=(--selector "${INPUT_SELECTOR}")
+        fi
+        if [[ -n "${INPUT_FAIL_ON}" ]]; then
+          ARGS+=(--fail-on "${INPUT_FAIL_ON}")
+        fi
+        if [[ -n "${INPUT_BASELINE}" ]]; then
+          ARGS+=(--baseline "${INPUT_BASELINE}")
+        fi
+        if [[ -n "${INPUT_SAVE_BASELINE}" ]]; then
+          ARGS+=(--save-baseline "${INPUT_SAVE_BASELINE}")
+        fi
+        if [[ "${INPUT_FAIL_ON_NEW}" == "true" ]]; then
+          ARGS+=(--fail-on-new)
+        elif [[ -n "${INPUT_FAIL_ON_NEW}" && "${INPUT_FAIL_ON_NEW}" != "false" ]]; then
+          ARGS+=(--fail-on-new "${INPUT_FAIL_ON_NEW}")
+        fi
+        if [[ "${INPUT_BYPASS_CSP}" == "true" ]]; then
+          ARGS+=(--bypass-csp)
+        fi
+        if [[ "${INPUT_VERBOSE}" == "true" ]]; then
+          ARGS+=(--verbose)
+        fi
+
+        mkdir -p "$(dirname "${INPUT_OUTPUT}")"
+
+        set +e
+        a11yeco "${ARGS[@]}"
+        EXIT_CODE=$?
+        set -e
+
+        echo "report-path=${INPUT_OUTPUT}" >> "${GITHUB_OUTPUT}"
+        echo "exit-code=${EXIT_CODE}" >> "${GITHUB_OUTPUT}"
+
+        {
+          echo "### A11yEco WCAG 2.2 Scan"
+          echo ""
+          echo "- **Target:** \`${INPUT_URL}\`"
+          echo "- **Format:** \`${INPUT_FORMAT}\` (\`${INPUT_OUTPUT}\`)"
+          echo "- **Exit code:** \`${EXIT_CODE}\`"
+          echo "- **Docs & fix guides:** https://a11yeco.com/wcag"
+        } >> "${GITHUB_STEP_SUMMARY}"
+
+        exit "${EXIT_CODE}"
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: ${{ always() && inputs.upload-sarif == 'true' && inputs.format == 'sarif' && hashFiles(inputs.output) != '' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.output }}
