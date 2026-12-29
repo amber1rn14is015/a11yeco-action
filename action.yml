@@ -1,5 +1,5 @@
 name: "A11yEco WCAG 2.2 Accessibility Scan"
-description: "Audit URLs or HTML for WCAG 2.2 compliance with axe-core & Playwright. Supports sitemap crawling, baseline gating (--fail-on-new), and SARIF."
+description: "Audit URLs or HTML for WCAG 2.2 with axe-core & Playwright. Sitemap crawl, baseline gating, and SARIF output."
 author: "A11yEco"
 
 branding:
